@@ -6,3 +6,4 @@ python-dotenv
 pydantic
 langchain-groq
 psycopg2-binary
+IPython

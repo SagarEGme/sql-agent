@@ -4,49 +4,54 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-def pick_llm(level: str):
+
+def pick_llm(level: str, use_fallback: bool = True):
     """
     Picks the appropriate Gemini or Groq LLM based on the question complexity or provider.
 
     Args:
         level (str): Can be "low", "medium", "high", or "groq".
+        use_fallback (bool): Automatically fall back to Groq on Gemini 503/429 errors.
 
     Returns:
-        BaseChatModel: The LangChain chat model instance.
+        BaseChatModel: The LangChain chat model instance (with optional fallback).
     """
     level = level.lower()
 
+    groq_fallback = ChatGroq(
+        model="openai/gpt-oss-120b",
+        max_retries=2,
+    )
+
     if level == "low":
-        # Fast, lightweight Gemini model with minimal reasoning overhead
         llm = ChatGoogleGenerativeAI(
             model="gemini-4-helium",
-            temperature=0,
             thinking_level="low",
+            max_retries=2,
         )
     elif level == "medium":
-        # Balanced frontier intelligence for multi-step SQL generation
         llm = ChatGoogleGenerativeAI(
             model="gemini-4-neon",
-            temperature=0,
             thinking_level="medium",
+            max_retries=2,
         )
     elif level == "high":
-        # Strongest reasoning model for complex queries and joins
         llm = ChatGoogleGenerativeAI(
             model="gemini-4-carbon",
-            temperature=0,
+            max_retries=2,
         )
     elif level == "groq":
-        # Ultra-fast open model via Groq
-        llm = ChatGroq(
-            model="openai/gpt-oss-120b",
-            temperature=0,
-        )
+        return groq_fallback
     else:
         raise ValueError(f"Unsupported level: {level}")
 
+    if use_fallback:
+        return llm.with_fallbacks([groq_fallback])
+
     return llm
+
 
 if __name__ == "__main__":
     llm_obj = pick_llm("low")
     print(llm_obj.invoke("What is the capital of France?").content)
+

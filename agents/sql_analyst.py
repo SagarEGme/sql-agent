@@ -1,6 +1,7 @@
 import os
 import sys
 from langchain_core.messages import AIMessage,HumanMessage
+from langgraph.graph import StateGraph, START,END
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__),'..')))
 # this is required because by default we cannot import a file from another folder in the same 
@@ -16,7 +17,9 @@ def currate_ques(state:AgentSchema)->AgentSchema:
     llm = pick_llm('low')
     response = llm.invoke(f'Curate the following question : {user_question}')
 
-    state.curated_ques = response
+    state.curated_ques = response.text
+
+    state.messages = state.messages + [HumanMessage(content=f"{response}")]  # Append the curated question to the messages list
     return state 
 
 def prompt_query_context(state: AgentSchema) -> AgentSchema:
@@ -154,3 +157,83 @@ def represent_final_answer(state: AgentSchema) -> AgentSchema:
     return state
 
 
+#now forming the nodes 
+
+sql_agent_graph = StateGraph(AgentSchema)
+
+# Nodes
+sql_agent_graph.add_node("currate_ques",currate_ques)
+sql_agent_graph.add_node("prompt_query_context",prompt_query_context)
+sql_agent_graph.add_node("generate_sql",generate_sql)
+sql_agent_graph.add_node("is_safe_sql",is_safe_sql)
+sql_agent_graph.add_node("canceled_sql",canceled_sql)
+sql_agent_graph.add_node("execute_sql",execute_sql)
+sql_agent_graph.add_node("represent_final_answer",represent_final_answer)
+
+# Edges
+sql_agent_graph.add_edge(START, "currate_ques")
+sql_agent_graph.add_edge("currate_ques", "prompt_query_context")
+sql_agent_graph.add_edge("prompt_query_context", "generate_sql")
+sql_agent_graph.add_edge("generate_sql", "is_safe_sql") 
+
+# Codintional Edge Function
+def is_safe_sql_edge(state: AgentSchema) -> str:
+    is_safe = state.is_safe
+
+    if is_safe.lower() == "yes":
+        return "execute_sql"
+
+    else :
+        return "canceled_sql"
+
+sql_agent_graph.add_conditional_edges("is_safe_sql", is_safe_sql_edge,
+                                      {
+                                          "execute_sql": "execute_sql",
+                                          "canceled_sql": "canceled_sql"
+                                      })
+
+# sql_agent_graph.add_edge("is_safe_sql", "execute_sql")
+# sql_agent_graph.add_edge("is_safe_sql", "canceled_sql")
+
+sql_agent_graph.add_edge("canceled_sql", END)
+sql_agent_graph.add_edge("execute_sql", "represent_final_answer")
+sql_agent_graph.add_edge("represent_final_answer", END)
+
+# Compile the Graph
+sql_analyst = sql_agent_graph.compile()
+
+if __name__ == "__main__":
+
+
+    # Optional
+    from IPython.display import display, Image
+    img = Image(sql_analyst.get_graph().draw_mermaid_png())
+    with open("sql_analyst_graph.png", "wb") as f:
+        f.write(img.data)
+
+    input_schema = {
+        "messages": [],
+        "user_question": "What are the different types of Payment Methods we have in our database",
+        "curated_ques": "",
+        "prompt_query_context": "",
+        "generated_sql_query": "",
+        "is_safe": "No",
+        "comments": "",
+        "sql_query_execution_result": "",
+        "final_answer": ""
+    }
+
+    # Execute the Graph
+    sql_analyst_response = sql_analyst.invoke(input_schema)
+    print(sql_analyst_response['messages'])  # Print the final output of the graph execution
+    print("********************************")
+
+    print(sql_analyst_response['generated_sql_query'])  # Print the generated SQL query
+
+    print("********************************")
+
+    print(sql_analyst_response['sql_query_execution_result'])  # Print the result of executing the SQL query
+
+    print("********************************")
+
+    print(sql_analyst_response['prompt_query_context'])  # Print the prompt query context 
